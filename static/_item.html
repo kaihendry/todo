@@ -1,0 +1,1 @@
+<li id="todo-{{ .ID }}"{{ if .Done }} class="done"{{ end }}><input type="checkbox" {{ if .Done }}checked{{ end }} hx-post="/todos/{{ .ID }}/toggle" hx-target="closest li" hx-swap="outerHTML"><span class="text">{{ .Text }}</span><button hx-delete="/todos/{{ .ID }}" hx-target="closest li" hx-swap="outerHTML" hx-confirm="Delete this todo?">×</button></li>

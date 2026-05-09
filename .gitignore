@@ -1,0 +1,8 @@
+/bootstrap
+/todo
+/.aws-sam/
+/vendor/
+*.swp
+.DS_Store
+*.test
+*.out
