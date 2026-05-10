@@ -31,11 +31,6 @@ func main() {
 
 	mux := http.NewServeMux()
 	registerRoutes(mux, store)
-	mux.HandleFunc("GET /style.css", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/css; charset=utf-8")
-		b, _ := staticFS.ReadFile("static/style.css")
-		_, _ = w.Write(b)
-	})
 
 	wrapped := requestLogger(mux)
 
@@ -89,10 +84,24 @@ func (s *statusRecorder) WriteHeader(code int) {
 	s.ResponseWriter.WriteHeader(code)
 }
 
+func staticAsset(path, contentType string) http.HandlerFunc {
+	body, err := staticFS.ReadFile(path)
+	if err != nil {
+		panic("missing embedded asset: " + path)
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		_, _ = w.Write(body)
+	}
+}
+
 func registerRoutes(mux *http.ServeMux, store Store) {
 	mux.Handle("GET /{$}", indexHandler(store))
 	mux.Handle("POST /todos", addTodoHandler(store))
 	mux.Handle("POST /todos/{id}/toggle", toggleTodoHandler(store))
 	mux.Handle("DELETE /todos/{id}", deleteTodoHandler(store))
 	mux.Handle("GET /healthz", healthHandler())
+	mux.HandleFunc("GET /style.css", staticAsset("static/style.css", "text/css; charset=utf-8"))
+	mux.HandleFunc("GET /htmx.min.js", staticAsset("static/htmx.min.js", "application/javascript; charset=utf-8"))
 }

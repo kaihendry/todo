@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -264,6 +265,60 @@ func TestDeleteTodo_LastItemTriggersEmptyStateOOB(t *testing.T) {
 	body := rec.Body.String()
 	if !strings.Contains(body, `hx-swap-oob`) || !strings.Contains(body, "No todos yet.") {
 		t.Errorf("expected OOB empty-state fragment; body=%s", body)
+	}
+}
+
+// --- Page-level integrity --------------------------------------------
+
+// TestIndex_AllReferencedAssetsAreServedSameOrigin renders the index page,
+// pulls every <script src> and <link href>, and asserts that each one is
+// (a) same-origin (no external CDN) and (b) actually served by our mux
+// with HTTP 200. This catches the SRI-mismatch / wrong-CDN-URL class of
+// bugs that pure server-side handler tests miss: if the browser cannot
+// load HTMX, the form falls back to a native GET, and adds silently fail.
+func TestIndex_AllReferencedAssetsAreServedSameOrigin(t *testing.T) {
+	mux, _ := newTestServer(t)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	body := rec.Body.String()
+
+	refRe := regexp.MustCompile(`(?:<script[^>]+src|<link[^>]+href)="([^"]+)"`)
+	matches := refRe.FindAllStringSubmatch(body, -1)
+	if len(matches) == 0 {
+		t.Fatal("no <script src> or <link href> references found in index.html")
+	}
+
+	for _, m := range matches {
+		ref := m[1]
+		if strings.HasPrefix(ref, "//") || strings.HasPrefix(ref, "http://") || strings.HasPrefix(ref, "https://") {
+			t.Errorf("external asset reference %q — must be same-origin so a CDN/SRI failure cannot break the page", ref)
+			continue
+		}
+		if !strings.HasPrefix(ref, "/") {
+			t.Errorf("non-absolute asset reference %q — use a leading-slash path", ref)
+			continue
+		}
+		sub := httptest.NewRecorder()
+		mux.ServeHTTP(sub, httptest.NewRequest("GET", ref, nil))
+		if sub.Code != 200 {
+			t.Errorf("asset %q returned %d (must be 200)", ref, sub.Code)
+		}
+	}
+}
+
+// TestHtmxAsset_LooksLikeHtmx confirms the vendored /htmx.min.js really is
+// htmx and not a placeholder. Cheap signature check rather than a hash so
+// updating the vendored file does not require updating the test.
+func TestHtmxAsset_LooksLikeHtmx(t *testing.T) {
+	mux, _ := newTestServer(t)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/htmx.min.js", nil))
+	if rec.Code != 200 {
+		t.Fatalf("status %d", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "var htmx=") || !strings.Contains(body, "version:") {
+		t.Errorf("/htmx.min.js does not look like htmx.org library (size=%d)", len(body))
 	}
 }
 
